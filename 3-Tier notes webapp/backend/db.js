@@ -6,6 +6,7 @@ const baseConnectionConfig = {
   port: parseInt(process.env.DB_PORT, 10) || 3306,
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || 'rootpassword',
+  charset: 'utf8mb4',
   allowPublicKeyRetrieval: true,
 };
 
@@ -39,7 +40,7 @@ async function initDB(retries = 10, delayMs = 3000) {
       const connection = await pool.getConnection();
       console.log('✅ [DB] Successfully connected to MySQL database:', dbConfig.database);
 
-      // Ensure notes table exists
+      // Ensure notes table exists with utf8mb4 support
       const createTableSQL = `
         CREATE TABLE IF NOT EXISTS notes (
           id INT AUTO_INCREMENT PRIMARY KEY,
@@ -49,9 +50,24 @@ async function initDB(retries = 10, delayMs = 3000) {
           is_pinned BOOLEAN DEFAULT FALSE,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        );
+        ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
       `;
       await connection.query(createTableSQL);
+
+      // Clean up mojibake characters in existing seed notes if present
+      await connection.query(
+        `UPDATE notes SET title = 'Welcome to Notes!' WHERE title LIKE 'Welcome to Notes!%' AND title LIKE ?`,
+        ['%\u00f0\u0178%']
+      );
+      await connection.query(
+        `UPDATE notes SET title = 'Project Architecture' WHERE title LIKE 'Project Architecture%' AND title LIKE ?`,
+        ['%\u00f0\u0178%']
+      );
+      await connection.query(
+        `UPDATE notes SET content = REPLACE(content, ?, ?) WHERE content LIKE ?`,
+        ['\u00e2\u20ac\u00a2', '\u2022', '%\u00e2\u20ac\u00a2%']
+      );
+
       console.log('✅ [DB] Notes table verified/created successfully.');
       connection.release();
 
